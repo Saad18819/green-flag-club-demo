@@ -68,6 +68,7 @@
     if (DEMO) form.before(el('p', { class: 'pay-banner' }, 'BETA PREVIEW: payments here are simulated.'));
 
     let busy = false, session = null; // session = { key, fp }
+    let ctx = null; // what was ordered, kept only to print the bill
     const show = (state, title, text, extra) => {
       panel.className = `pay-panel is-${state}`;
       panel.replaceChildren(...[el('p', { class: 'pay-title' }, title), text ? el('p', {}, text) : null, extra].filter(Boolean));
@@ -83,6 +84,29 @@
       return dl;
     };
 
+    function receipt(ref) {
+      const names = new Map(window.GFC.items.map((i) => [i.id, i.n]));
+      const { order, payload, boxName } = ctx;
+      const b = order.breakdown, when = new Date();
+      const row = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
+      const lines = el('dl', { class: 'pay-lines' }, row(`${boxName} box`, inr(b.subtotal_paise)));
+      if (b.name_tag_paise) lines.append(row(`Name tag (${payload.name_tag})`, inr(b.name_tag_paise)));
+      lines.append(row('Delivery', b.shipping_paise === 0 ? 'Free' : inr(b.shipping_paise)));
+      if (b.discount_paise) lines.append(row('Discount', '-' + inr(b.discount_paise)));
+      lines.append(el('div', { class: 'pay-total' }, el('dt', {}, 'Total paid'), el('dd', {}, inr(b.total_paise))));
+      return el('section', { class: 'pay-receipt', 'aria-label': 'Your bill' },
+        DEMO ? el('p', { class: 'pay-demo-tag' }, 'DEMO BILL: no real payment was made') : null,
+        el('h3', {}, 'The Green Flag Club'),
+        el('p', { class: 'hint' }, 'Bill / payment receipt'),
+        el('dl', { class: 'pay-lines' }, row('Order', ref), row('Date', when.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })), row('Paid by', DEMO ? 'Simulated payment' : (ctx.paymentId ? `Razorpay ${ctx.paymentId}` : 'Razorpay'))),
+        el('p', { class: 'pay-title' }, "What's in the box"),
+        el('ul', {}, ...payload.items.map((id) => el('li', {}, names.get(id) || id))),
+        lines,
+        el('p', { class: 'pay-title' }, 'Deliver to'),
+        el('p', {}, `${payload.your_name}, ${payload.address}, ${payload.pincode}`),
+        el('p', { class: 'hint' }, DEMO ? 'Sample bill for the beta preview. Not a tax invoice.' : 'This is your payment receipt. A GST tax invoice, if applicable, is issued separately.'),
+        el('button', { type: 'button', class: 'btn btn--primary pay-print', onclick: () => window.print() }, 'Print / save bill as PDF'));
+    }
     async function pollStatus(ref, token, started) {
       show('pending', 'Waiting for your bank', 'This can take a minute. Please keep this page open and do not pay again.');
       for (let i = 0; i < 10; i++) {
@@ -95,7 +119,7 @@
       setBusy(false);
     }
     function finish(status, ref) {
-      if (status === 'paid') { safe.del('gfc-last-order'); show('success', 'Payment received', `Order ${ref} is confirmed. We will message you on WhatsApp with delivery timing.`); setBusy(true); btn.textContent = 'Paid'; }
+      if (status === 'paid') { safe.del('gfc-last-order'); show('success', 'Payment received', `Order ${ref} is confirmed. We will message you on WhatsApp with delivery timing.`, ctx ? receipt(ref) : null); setBusy(true); btn.textContent = 'Paid'; }
       else { show('failed', 'This order is closed', `Order ${ref} is ${status}. If money left your account it will be returned. Start a new order to try again.`, retry('OK')); setBusy(false); }
       panel.focus();
     }
@@ -117,6 +141,7 @@
         show('failed', 'Could not start payment', msg, retry()); setBusy(false); return;
       }
       safe.set('gfc-last-order', { ref: order.order_ref, token: order.status_token });
+      ctx = { order, payload, boxName: form.elements.box.value };
       const goBtn = el('button', { type: 'button', class: 'btn btn--primary', onclick: () => pay(order, payload) }, `Pay ${inr(order.breakdown.total_paise)}`);
       show('ready', `Total ${inr(order.breakdown.total_paise)}`, 'Check the price, then continue. The price was set by our server, not this page.', el('div', {}, breakdownView(order.breakdown), el('div', { class: 'pay-actions' }, goBtn, el('button', { type: 'button', class: 'btn', onclick: () => { panel.hidden = true; setBusy(false); } }, 'Change my box'))));
       goBtn.focus(); // payment is opened only by this deliberate second click
@@ -138,6 +163,7 @@
         key: order.razorpay.key_id, order_id: order.razorpay.order_id, amount: order.razorpay.amount, currency: order.razorpay.currency,
         name: 'The Green Flag Club', description: 'Period care box', theme: { color: '#0b5233' },
         handler: async (r) => {
+          if (ctx) ctx.paymentId = r.razorpay_payment_id;
           show('working', 'Confirming your payment', 'Do not close this page or pay again.');
           try {
             const v = await api('/api/verify-payment', { method: 'POST', body: { order_ref: ref, status_token: order.status_token, razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature } });

@@ -269,3 +269,15 @@ html:not(.js) .qnav, html:not(.js) .progress { display: none; }
 .pay-dialog h3 { margin: 0 0 var(--space-xs); font: 800 var(--text-xl)/1.2 var(--font-display); }
 .pay-dlg-actions { display: grid; gap: var(--space-xs); margin-top: var(--space-md); }
 .pay-dlg-actions .btn { white-space: normal; }
+
+/* Bill / receipt */
+.pay-receipt { margin-top: var(--space-md); padding: var(--space-md); border: var(--rule-bar) dashed var(--color-card-rule); border-radius: var(--radius-control); background: #fff; color: #111; }
+.pay-receipt h3 { margin: 0; font: 800 var(--text-xl)/1.2 var(--font-display); }
+.pay-receipt ul { margin: 0 0 var(--space-sm); padding-left: 1.2em; }
+.pay-print { margin-top: var(--space-sm); }
+@media print {
+  body * { visibility: hidden; }
+  .pay-receipt, .pay-receipt * { visibility: visible; }
+  .pay-receipt { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; }
+  .pay-print { display: none; }
+}
